@@ -187,6 +187,7 @@ li.absent .w-meta::after{content:" · tidak hadir";color:var(--danger)}
           </datalist>
         </div>
         <div class="stage-tools">
+          <select id="bizFilter" aria-label="Undi dari unit bisnis" hidden><option value="">Semua unit bisnis</option></select>
           <select id="unitFilter" aria-label="Undi dari unit"><option value="">Semua unit</option></select>
           <div class="tenure" title="Kosongkan untuk semua masa kerja. Peserta tanpa data masa kerja tidak ikut saat filter aktif.">
             <label for="tMin">Masa kerja</label>
@@ -238,13 +239,13 @@ li.absent .w-meta::after{content:" · tidak hadir";color:var(--danger)}
 
       <section class="card">
         <h2>Data peserta <small id="dataTag"></small></h2>
-        <label for="data" class="help">Satu orang per baris: nama, NIP, unit, masa kerja dalam tahun (contoh 5 atau 5.5), dipisah tab (salin dari Excel) atau titik koma. NIP, unit, dan masa kerja boleh kosong.</label>
+        <label for="data" class="help">Satu orang per baris: nama, NIP, unit, masa kerja dalam tahun (contoh 5 atau 5.5), unit bisnis, dipisah tab (salin dari Excel) atau titik koma. Selain nama, semua kolom boleh kosong.</label>
         <textarea id="data" spellcheck="false"></textarea>
         <div class="row">
           <button class="btn" id="load" type="button">Pakai data ini</button>
           <button class="btn alt" id="sample" type="button">Isi contoh</button>
         </div>
-        <label for="file" class="help">Atau pilih file Excel (.xlsx), CSV, atau TXT. Baris judul boleh dipakai: Nama, NIP, Unit, Masa Kerja. Tanpa judul, urutan kolomnya nama, NIP, unit, masa kerja. Format kolom NIP di Excel sebaiknya Text agar angkanya tidak terpotong. Excel dibaca dari sheet pertama.</label>
+        <label for="file" class="help">Atau pilih file Excel (.xlsx), CSV, atau TXT. Baris judul boleh dipakai: Nama, NIP, Unit, Masa Kerja, Unit Bisnis (urutan kolom bebas, kolom lain diabaikan). Tanpa judul, urutan kolomnya nama, NIP, unit, masa kerja, unit bisnis. Format kolom NIP di Excel sebaiknya Text agar angkanya tidak terpotong. Excel dibaca dari sheet pertama.</label>
         <input id="file" type="file" accept=".xlsx,.xls,.csv,.txt,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel">
       </section>
 
@@ -571,7 +572,7 @@ window.UndianDrive = (function () {
     'Ni Komang Tri Utami\tRadiologi','I Putu Hendra\tSecurity','Sri Wahyuni\tGizi','Ketut Ardiani\tKeuangan'
   ].map(function(l,i){var q=l.split('\t');return q[0]+'\t'+(19850100+i*137)+'\t'+q[1]+'\t'+[2,8,5,12,1,3,15,7,4,10,6,20,9,2,0.5,11,3,6,14,1,8,5,18,4][i]}).join('\n');
   var $=function(id){return document.getElementById(id)};
-  var people=[], winners=[], spinning=false, unitFilter='', isSample=false, raf=0;
+  var people=[], winners=[], spinning=false, unitFilter='', bizFilter='', isSample=false, raf=0;
   var ts=0, baseTs=0;   // waktu ubah lokal, dan waktu ubah data Drive yang terakhir disinkronkan
   var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -581,13 +582,13 @@ window.UndianDrive = (function () {
     text.split(/\r?\n/).forEach(function(line,i){
       line=line.trim(); if(!line) return;
       var parts=line.split(sep).map(function(s){return s.trim().replace(/^"|"$/g,'')});
-      var n=parts[0], nip=parts[1]||'', u=parts[2]||'', tm=parts[3], t=null;
+      var n=parts[0], nip=parts[1]||'', u=parts[2]||'', tm=parts[3], b=parts[4]||'', t=null;
       if(tm!==undefined && tm!==''){var f=parseFloat(String(tm).replace(',','.')); if(!isNaN(f)) t=f}
       if(!n) return;
       if(i===0 && /^(nama|name|nama karyawan)$/i.test(n)) return;
       var k=nip?'nip|'+nip.toLowerCase():n.toLowerCase()+'|'+u.toLowerCase();
       if(seen[k]){dup++;return}
-      seen[k]=1; out.push({id:id++,n:n,nip:nip,u:u,t:t});
+      seen[k]=1; out.push({id:id++,n:n,nip:nip,u:u,t:t,b:b});
     });
     return {list:out,dup:dup};
   }
@@ -603,11 +604,11 @@ window.UndianDrive = (function () {
     if(p.t==null) return false;
     return (isNaN(lo)||p.t>=lo)&&(isNaN(hi)||p.t<=hi);
   }
-  function sub(p){var a=[]; if(p.nip) a.push('NIP '+p.nip); if(p.u) a.push(p.u); if(p.t!=null) a.push(p.t+' tahun'); return a.join(' · ')}
-  function rowText(p){return [p.n,p.nip||'',p.u||'',p.t!=null?p.t:''].join('\t').replace(/\t+$/,'')}
+  function sub(p){var a=[]; if(p.nip) a.push('NIP '+p.nip); if(p.b) a.push(p.b); if(p.u) a.push(p.u); if(p.t!=null) a.push(p.t+' tahun'); return a.join(' · ')}
+  function rowText(p){return [p.n,p.nip||'',p.u||'',p.t!=null?p.t:'',p.b||''].join('\t').replace(/\t+$/,'')}
   function eligible(){
     var s=won();
-    return people.filter(function(p){return !s[p.id] && (!unitFilter||p.u===unitFilter) && tenureOk(p)});
+    return people.filter(function(p){return !s[p.id] && (!bizFilter||p.b===bizFilter) && (!unitFilter||p.u===unitFilter) && tenureOk(p)});
   }
   function save(opts){
     opts=(opts&&opts.keepTs!==undefined||opts&&opts.noDrive!==undefined)?opts:{};
@@ -618,8 +619,13 @@ window.UndianDrive = (function () {
   function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
 
   function buildUnits(){
-    var units={}, sel=$('unitFilter');
-    people.forEach(function(p){if(p.u)units[p.u]=1});
+    var bz={}, units={}, sel=$('unitFilter'), bs=$('bizFilter');
+    people.forEach(function(p){if(p.b)bz[p.b]=1});
+    var bk=Object.keys(bz).sort();
+    if(bizFilter && !bz[bizFilter]) bizFilter='';
+    bs.innerHTML='<option value="">Semua unit bisnis</option>'+bk.map(function(u){return '<option value="'+esc(u)+'">'+esc(u)+'</option>'}).join('');
+    bs.value=bizFilter; bs.hidden=bk.length===0;
+    people.forEach(function(p){if(p.u&&(!bizFilter||p.b===bizFilter))units[p.u]=1});
     var keys=Object.keys(units).sort();
     if(unitFilter && !units[unitFilter]) unitFilter='';
     sel.innerHTML='<option value="">Semua unit</option>'+keys.map(function(u){return '<option value="'+esc(u)+'">'+esc(u)+'</option>'}).join('');
@@ -638,7 +644,7 @@ window.UndianDrive = (function () {
     winners.forEach(function(w){
       var li=document.createElement('li');
       if(w.absent) li.className='absent'; else n++;
-      li.innerHTML='<span class="no">'+(w.absent?'–':n)+'</span><span class="w-name">'+esc(w.n)+'</span><span class="w-meta">'+esc(w.prize)+(w.nip?' · NIP '+esc(w.nip):'')+(w.u?' · '+esc(w.u):'')+'</span>';
+      li.innerHTML='<span class="no">'+(w.absent?'–':n)+'</span><span class="w-name">'+esc(w.n)+'</span><span class="w-meta">'+esc(w.prize)+(w.nip?' · NIP '+esc(w.nip):'')+(w.b?' · '+esc(w.b):'')+(w.u?' · '+esc(w.u):'')+'</span>';
       ol.appendChild(li);
     });
     $('winEmpty').hidden=winners.length>0;
@@ -648,7 +654,7 @@ window.UndianDrive = (function () {
     $('spin').disabled=spinning;
   }
   function setData(list,sample){
-    people=list; winners=[]; isSample=!!sample; unitFilter='';
+    people=list; winners=[]; isSample=!!sample; unitFilter=''; bizFilter='';
     buildUnits(); render(); save();
     $('name').textContent=''; $('unit').textContent=''; $('badge').hidden=true;
     $('display').className='display idle';
@@ -669,7 +675,7 @@ window.UndianDrive = (function () {
       var t=now-start;
       if(t>=dur){
         $('name').textContent=pick.n; $('unit').textContent=sub(pick);
-        winners.push({id:pick.id,n:pick.n,nip:pick.nip||'',u:pick.u,prize:$('prize').value.trim()||'Hadiah',absent:false,ts:Date.now()});
+        winners.push({id:pick.id,n:pick.n,nip:pick.nip||'',u:pick.u,b:pick.b||'',prize:$('prize').value.trim()||'Hadiah',absent:false,ts:Date.now()});
         spinning=false; $('spin').textContent='Putar undian lagi';
         $('display').className='display won'; $('badge').hidden=false;
         sfx.win();
@@ -720,17 +726,18 @@ window.UndianDrive = (function () {
     var h=0;
     while(h<rows.length && !rows[h].some(function(c){return cl(c)!==''})) h++;
     if(h>=rows.length) return {list:[],dup:0};
-    var ix={n:-1,p:-1,u:-1,t:-1};
+    var ix={n:-1,p:-1,u:-1,t:-1,b:-1};
     rows[h].forEach(function(c,i){
       var x=cl(c).toLowerCase();
       if(ix.n<0&&/^(nama|name)/.test(x)) ix.n=i;
+      else if(ix.b<0&&/unit bisnis|bisnis|rumah sakit|entitas|cabang/.test(x)) ix.b=i;
       else if(ix.p<0&&/^(nip|nik|nomor induk|no\.? ?(induk|pegawai|karyawan)|id\b)/.test(x)) ix.p=i;
       else if(ix.u<0&&/unit|departemen|bagian|divisi/.test(x)) ix.u=i;
       else if(ix.t<0&&/masa kerja|lama kerja|tenure/.test(x)) ix.t=i;
     });
     var body;
-    if(ix.n>=0){body=rows.slice(h+1)} else {ix={n:0,p:1,u:2,t:3};body=rows.slice(h)}
-    var lines=body.map(function(r){return [cl(r[ix.n]),cl(r[ix.p]),cl(r[ix.u]),cl(r[ix.t])].join('\t')});
+    if(ix.n>=0){body=rows.slice(h+1)} else {ix={n:0,p:1,u:2,t:3,b:4};body=rows.slice(h)}
+    var lines=body.map(function(r){return [cl(r[ix.n]),cl(r[ix.p]),cl(r[ix.u]),cl(r[ix.t]),ix.b>=0?cl(r[ix.b]):''].join('\t')});
     return parse(lines.join('\n'),false);
   }
   function readExcel(f){
@@ -759,6 +766,7 @@ window.UndianDrive = (function () {
   $('spin').addEventListener('click',spin);
   $('absent').addEventListener('click',markAbsent);
   $('unitFilter').addEventListener('change',function(e){unitFilter=e.target.value;render()});
+  $('bizFilter').addEventListener('change',function(e){bizFilter=e.target.value;buildUnits();render()});
   $('prize').addEventListener('input',save);
   ['tMin','tMax'].forEach(function(id){$(id).addEventListener('input',function(){render();save()})});
   $('load').addEventListener('click',function(){
@@ -783,7 +791,7 @@ window.UndianDrive = (function () {
     fr.readAsText(f);
   });
   $('copy').addEventListener('click',function(){
-    var n=0,lines=winners.filter(function(w){return !w.absent}).map(function(w){n++;return n+'. '+w.prize+' – '+w.n+(w.nip?' / NIP '+w.nip:'')+(w.u?' ('+w.u+')':'')});
+    var n=0,lines=winners.filter(function(w){return !w.absent}).map(function(w){n++;return n+'. '+w.prize+' – '+w.n+(w.nip?' / NIP '+w.nip:'')+(w.u?' ('+(w.b?w.b+', ':'')+w.u+')':(w.b?' ('+w.b+')':''))});
     if(!lines.length){$('note').textContent='Belum ada pemenang untuk disalin.';return}
     copyText(lines.join('\n')).then(function(ok){$('note').textContent=ok?'Daftar pemenang disalin.':'Gagal menyalin. Salin manual dari daftar.'});
   });
@@ -793,18 +801,18 @@ window.UndianDrive = (function () {
     function p2(n){return ('0'+n).slice(-2)}
     function hm(t){var d=new Date(t);return p2(d.getHours())+':'+p2(d.getMinutes())+':'+p2(d.getSeconds())}
     var d=new Date(), stamp=d.getFullYear()+p2(d.getMonth()+1)+p2(d.getDate())+'-'+p2(d.getHours())+p2(d.getMinutes());
-    var head=['No','Hadiah','Nama','NIP','Unit','Masa Kerja (tahun)','Status','Waktu'];
+    var head=['No','Hadiah','Nama','NIP','Unit Bisnis','Unit','Masa Kerja (tahun)','Status','Waktu'];
     var rows=[head], n=0;
     winners.forEach(function(w){
       var src=null; for(var i=0;i<people.length;i++){if(people[i].id===w.id){src=people[i];break}}
       var t=(src&&src.t!=null)?src.t:'';
-      rows.push([w.absent?'':++n,w.prize||'',w.n,w.nip||'',w.u||'',t,w.absent?'Tidak hadir':'Hadir',w.ts?hm(w.ts):'']);
+      rows.push([w.absent?'':++n,w.prize||'',w.n,w.nip||'',(w.b||(src&&src.b)||''),w.u||'',t,w.absent?'Tidak hadir':'Hadir',w.ts?hm(w.ts):'']);
     });
     var blob,name;
     try{
       if(typeof XLSX==='undefined') throw new Error('noxlsx');
       var ws=XLSX.utils.aoa_to_sheet(rows);
-      ws['!cols']=[{wch:5},{wch:28},{wch:30},{wch:20},{wch:18},{wch:18},{wch:12},{wch:10}];
+      ws['!cols']=[{wch:5},{wch:28},{wch:30},{wch:20},{wch:14},{wch:26},{wch:18},{wch:12},{wch:10}];
       // NIP sebagai teks supaya angka panjang tidak terpotong di Excel
       for(var r=1;r<rows.length;r++){var c=ws[XLSX.utils.encode_cell({r:r,c:3})]; if(c&&c.v!==''){c.t='s';c.v=String(c.v);delete c.w}}
       var wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Pemenang');
@@ -995,7 +1003,7 @@ window.UndianDrive = (function () {
   var DriveHooks={
     snapshot:function(){return {app:'undian-ruby-40',v:1,ts:ts,people:people,winners:winners,prize:$('prize').value,tmin:$('tMin').value,tmax:$('tMax').value,sample:isSample}},
     apply:function(d,fromDrive){
-      people=d.people||[]; winners=d.winners||[]; isSample=!!d.sample; unitFilter='';
+      people=d.people||[]; winners=d.winners||[]; isSample=!!d.sample; unitFilter=''; bizFilter='';
       if(d.prize) $('prize').value=d.prize;
       $('tMin').value=d.tmin||''; $('tMax').value=d.tmax||'';
       $('data').value=people.map(rowText).join('\n');
