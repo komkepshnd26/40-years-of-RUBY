@@ -187,6 +187,7 @@ li.absent .w-meta::after{content:" · tidak hadir";color:var(--danger)}
           </datalist>
         </div>
         <div class="stage-tools">
+          <button class="btn-ghost" id="resetF" type="button" title="Kembalikan semua filter ke semua peserta">Reset filter</button>
           <select id="bizFilter" aria-label="Undi dari unit bisnis" hidden><option value="">Semua unit bisnis</option></select>
           <select id="unitFilter" aria-label="Undi dari unit"><option value="">Semua unit</option></select>
           <div class="tenure" title="Kosongkan untuk semua masa kerja. Peserta tanpa data masa kerja tidak ikut saat filter aktif.">
@@ -654,7 +655,7 @@ window.UndianDrive = (function () {
     $('spin').disabled=spinning;
   }
   function setData(list,sample){
-    people=list; winners=[]; isSample=!!sample; unitFilter=''; bizFilter='';
+    people=list; winners=[]; isSample=!!sample; unitFilter=''; bizFilter=''; $('tMin').value=''; $('tMax').value='';
     buildUnits(); render(); save();
     $('name').textContent=''; $('unit').textContent=''; $('badge').hidden=true;
     $('display').className='display idle';
@@ -666,6 +667,9 @@ window.UndianDrive = (function () {
     if(!pool.length){ $('note').textContent='Tidak ada peserta tersisa yang memenuhi filter unit dan masa kerja.'; return }
     var pick=pool[randInt(pool.length)];
     var dur=(reduce?1:+$('dur').value)*1000, start=performance.now(), next=start, prev=-1;
+    // urutan tampil diacak sekali; seluruh peserta ditampilkan bergiliran sebelum ada nama yang berulang
+    var order=pool.slice(), oi=0;
+    for(var q=order.length-1;q>0;q--){var j=randInt(q+1),tmp=order[q];order[q]=order[j];order[j]=tmp}
     spinning=true; $('badge').hidden=true;
     $('display').className='display spinning';
     $('note').textContent='Mengundi…';
@@ -684,10 +688,10 @@ window.UndianDrive = (function () {
       }
       if(now>=next){
         var p=t/dur, r, tries=0;
-        do{r=pool[randInt(pool.length)];tries++}while(pool.length>1&&r.id===prev&&tries<4);
+        do{r=order[oi++%order.length];tries++}while(order.length>1&&r.id===prev&&tries<3);
         prev=r.id; $('name').textContent=r.n; $('unit').textContent=sub(r);
         sfx.tick(p);
-        next=now+35+430*p*p*p;
+        next=now+18+430*p*p*p;
       }
       raf=requestAnimationFrame(tick);
     }
@@ -766,6 +770,7 @@ window.UndianDrive = (function () {
   $('spin').addEventListener('click',spin);
   $('absent').addEventListener('click',markAbsent);
   $('unitFilter').addEventListener('change',function(e){unitFilter=e.target.value;render()});
+  $('resetF').addEventListener('click',function(){unitFilter='';bizFilter='';$('tMin').value='';$('tMax').value='';buildUnits();render();save()});
   $('bizFilter').addEventListener('change',function(e){bizFilter=e.target.value;buildUnits();render()});
   $('prize').addEventListener('input',save);
   ['tMin','tMax'].forEach(function(id){$(id).addEventListener('input',function(){render();save()})});
