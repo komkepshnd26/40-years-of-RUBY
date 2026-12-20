@@ -64,6 +64,8 @@ button.chip:hover{background:rgba(255,255,255,.08)}
 .stage select option{color:#2a0d14;background:#fff}
 .stage input::placeholder{color:var(--stage-muted)}
 .stage-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.filters{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.filters[hidden]{display:none!important}
 .tenure{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--stage-muted)}
 .tenure input{width:68px;padding:8px}
 
@@ -94,7 +96,7 @@ button{font:inherit;cursor:pointer}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
 .card h2{font-family:var(--font-display);font-weight:400;font-size:20px;margin:0;display:flex;justify-content:space-between;align-items:baseline;gap:8px}
 .card h2 small{font-family:var(--font-body);font-weight:500;color:var(--muted);font-size:13px}
-.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .stat{border:1px solid var(--line);border-radius:10px;padding:10px 12px}
 .stat b{display:block;font-family:var(--font-display);font-weight:400;font-size:28px;line-height:1.1;font-variant-numeric:tabular-nums}
 .stat span{color:var(--muted);font-size:12px}
@@ -187,6 +189,7 @@ li.absent .w-meta::after{content:" · tidak hadir";color:var(--danger)}
           </datalist>
         </div>
         <div class="stage-tools">
+          <div class="filters" id="filters" hidden>
           <button class="btn-ghost" id="resetF" type="button" title="Kembalikan semua filter ke semua peserta">Reset filter</button>
           <select id="bizFilter" aria-label="Undi dari unit bisnis" hidden><option value="">Semua unit bisnis</option></select>
           <select id="unitFilter" aria-label="Undi dari unit"><option value="">Semua unit</option></select>
@@ -196,6 +199,7 @@ li.absent .w-meta::after{content:" · tidak hadir";color:var(--danger)}
             <span>–</span>
             <input id="tMax" type="number" min="0" step="0.5" inputmode="decimal" placeholder="maks">
             <span>tahun</span>
+          </div>
           </div>
           <select id="dur" aria-label="Lama putaran">
             <option value="30" selected>Putaran 30 detik</option>
@@ -232,7 +236,6 @@ li.absent .w-meta::after{content:" · tidak hadir";color:var(--danger)}
     <aside class="side">
       <section class="card">
         <div class="stats">
-          <div class="stat"><b id="sRemain">0</b><span>Masih di undian</span></div>
           <div class="stat"><b id="sTotal">0</b><span>Total peserta</span></div>
           <div class="stat"><b id="sWin">0</b><span>Pemenang</span></div>
         </div>
@@ -573,6 +576,7 @@ window.UndianDrive = (function () {
     'Ni Komang Tri Utami\tRadiologi','I Putu Hendra\tSecurity','Sri Wahyuni\tGizi','Ketut Ardiani\tKeuangan'
   ].map(function(l,i){var q=l.split('\t');return q[0]+'\t'+(19850100+i*137)+'\t'+q[1]+'\t'+[2,8,5,12,1,3,15,7,4,10,6,20,9,2,0.5,11,3,6,14,1,8,5,18,4][i]}).join('\n');
   var $=function(id){return document.getElementById(id)};
+  var FILTERS=false;   // ganti true untuk menampilkan lagi filter unit bisnis, unit, dan masa kerja
   var people=[], winners=[], spinning=false, unitFilter='', bizFilter='', isSample=false, raf=0;
   var ts=0, baseTs=0;   // waktu ubah lokal, dan waktu ubah data Drive yang terakhir disinkronkan
   var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -609,7 +613,7 @@ window.UndianDrive = (function () {
   function rowText(p){return [p.n,p.nip||'',p.u||'',p.t!=null?p.t:'',p.b||''].join('\t').replace(/\t+$/,'')}
   function eligible(){
     var s=won();
-    return people.filter(function(p){return !s[p.id] && (!bizFilter||p.b===bizFilter) && (!unitFilter||p.u===unitFilter) && tenureOk(p)});
+    return people.filter(function(p){return !s[p.id] && (!FILTERS||((!bizFilter||p.b===bizFilter) && (!unitFilter||p.u===unitFilter) && tenureOk(p)))});
   }
   function save(opts){
     opts=(opts&&opts.keepTs!==undefined||opts&&opts.noDrive!==undefined)?opts:{};
@@ -635,7 +639,6 @@ window.UndianDrive = (function () {
   }
   function render(){
     var valid=winners.filter(function(w){return !w.absent});
-    $('sRemain').textContent=eligible().length.toLocaleString('id-ID');
     $('sTotal').textContent=people.length.toLocaleString('id-ID');
     $('sWin').textContent=valid.length.toLocaleString('id-ID');
     $('dataTag').textContent=isSample?'data contoh':'';
@@ -664,11 +667,11 @@ window.UndianDrive = (function () {
   function spin(){
     if(spinning) return;
     var pool=eligible();
-    if(!pool.length){ $('note').textContent='Tidak ada peserta tersisa yang memenuhi filter unit dan masa kerja.'; return }
+    if(!pool.length){ $('note').textContent='Semua peserta sudah menang. Muat data baru atau hapus pemenang untuk mengundi lagi.'; return }
     var pick=pool[randInt(pool.length)];
     var dur=(reduce?1:+$('dur').value)*1000, start=performance.now(), next=start, prev=-1;
     // urutan tampil diacak sekali; seluruh peserta ditampilkan bergiliran sebelum ada nama yang berulang
-    var order=pool.slice(), oi=0;
+    var order=people.slice(), oi=0;   // semua peserta ikut berputar di layar
     for(var q=order.length-1;q>0;q--){var j=randInt(q+1),tmp=order[q];order[q]=order[j];order[j]=tmp}
     spinning=true; $('badge').hidden=true;
     $('display').className='display spinning';
@@ -770,6 +773,7 @@ window.UndianDrive = (function () {
   $('spin').addEventListener('click',spin);
   $('absent').addEventListener('click',markAbsent);
   $('unitFilter').addEventListener('change',function(e){unitFilter=e.target.value;render()});
+  $('filters').hidden=!FILTERS;
   $('resetF').addEventListener('click',function(){unitFilter='';bizFilter='';$('tMin').value='';$('tMax').value='';buildUnits();render();save()});
   $('bizFilter').addEventListener('change',function(e){bizFilter=e.target.value;buildUnits();render()});
   $('prize').addEventListener('input',save);
