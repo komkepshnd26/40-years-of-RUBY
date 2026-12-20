@@ -66,6 +66,8 @@ button.chip:hover{background:rgba(255,255,255,.08)}
 .stage-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .filters{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .filters[hidden]{display:none!important}
+.finfo{font-size:13px;font-weight:600;color:var(--gold,#d9ae64);padding:4px 10px;border:1px solid currentColor;border-radius:999px}
+.finfo[hidden]{display:none!important}
 .tenure{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--stage-muted)}
 .tenure input{width:68px;padding:8px}
 
@@ -190,6 +192,7 @@ li.absent .w-meta::after{content:" · tidak hadir";color:var(--danger)}
         </div>
         <div class="stage-tools">
           <div class="filters" id="filters" hidden>
+          <span class="finfo" id="fInfo" hidden></span>
           <button class="btn-ghost" id="resetF" type="button" title="Kembalikan semua filter ke semua peserta">Reset filter</button>
           <select id="bizFilter" aria-label="Undi dari unit bisnis" hidden><option value="">Semua unit bisnis</option></select>
           <select id="unitFilter" aria-label="Undi dari unit"><option value="">Semua unit</option></select>
@@ -576,7 +579,7 @@ window.UndianDrive = (function () {
     'Ni Komang Tri Utami\tRadiologi','I Putu Hendra\tSecurity','Sri Wahyuni\tGizi','Ketut Ardiani\tKeuangan'
   ].map(function(l,i){var q=l.split('\t');return q[0]+'\t'+(19850100+i*137)+'\t'+q[1]+'\t'+[2,8,5,12,1,3,15,7,4,10,6,20,9,2,0.5,11,3,6,14,1,8,5,18,4][i]}).join('\n');
   var $=function(id){return document.getElementById(id)};
-  var FILTERS=false;   // ganti true untuk menampilkan lagi filter unit bisnis, unit, dan masa kerja
+  var FILTERS=true;    // filter unit bisnis, unit, dan masa kerja
   var people=[], winners=[], spinning=false, unitFilter='', bizFilter='', isSample=false, raf=0;
   var ts=0, baseTs=0;   // waktu ubah lokal, dan waktu ubah data Drive yang terakhir disinkronkan
   var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -637,8 +640,10 @@ window.UndianDrive = (function () {
     sel.value=unitFilter;
     sel.hidden=keys.length===0;
   }
+  function filterActive(){return FILTERS&&(!!bizFilter||!!unitFilter||!isNaN(parseFloat($('tMin').value))||!isNaN(parseFloat($('tMax').value)))}
   function render(){
     var valid=winners.filter(function(w){return !w.absent});
+    var fi=$('fInfo'); if(filterActive()){fi.hidden=false; fi.textContent='Filter aktif: '+eligible().length.toLocaleString('id-ID')+' peserta ikut diundi'} else fi.hidden=true;
     $('sTotal').textContent=people.length.toLocaleString('id-ID');
     $('sWin').textContent=valid.length.toLocaleString('id-ID');
     $('dataTag').textContent=isSample?'data contoh':'';
@@ -671,13 +676,14 @@ window.UndianDrive = (function () {
     var pick=pool[randInt(pool.length)];
     var dur=(reduce?1:+$('dur').value)*1000, start=performance.now(), next=start, prev=-1;
     // urutan tampil diacak sekali; seluruh peserta ditampilkan bergiliran sebelum ada nama yang berulang
-    var order=people.slice(), oi=0;   // semua peserta ikut berputar di layar
+    var order=pool.slice(), oi=0, covered=0, lastTick=0;   // seluruh peserta yang berhak menang dilewatkan di layar
     for(var q=order.length-1;q>0;q--){var j=randInt(q+1),tmp=order[q];order[q]=order[j];order[j]=tmp}
     spinning=true; $('badge').hidden=true;
     $('display').className='display spinning';
     $('note').textContent='Mengundi…';
     $('spin').textContent='Mengundi…'; render();
     sfx.prime(); sfx.start();
+    var FAST=0.8;
     function tick(now){
       var t=now-start;
       if(t>=dur){
@@ -690,11 +696,22 @@ window.UndianDrive = (function () {
         render(); save(); return;
       }
       if(now>=next){
-        var p=t/dur, r, tries=0;
-        do{r=order[oi++%order.length];tries++}while(order.length>1&&r.id===prev&&tries<3);
-        prev=r.id; $('name').textContent=r.n; $('unit').textContent=sub(r);
-        sfx.tick(p);
-        next=now+18+430*p*p*p;
+        var p=t/dur, r, N=order.length;
+        if(p<FAST){
+          // fase cepat: tiap layar maju beberapa nama supaya SEMUA nama terlewati sebelum melambat
+          var step=Math.max(1,Math.ceil(N*Math.min(1,t/(dur*FAST*0.95)))-covered);   // menurut waktu, jadi tetap tepat walau layar lambat
+          oi=(oi+step)%N; covered=Math.min(N,covered+step);
+          r=order[oi]; next=now+16;
+          $('note').textContent='Mengundi… '+covered.toLocaleString('id-ID')+' / '+N.toLocaleString('id-ID')+' nama';
+          if(now-lastTick>=60){lastTick=now; sfx.tick(p)}
+        } else {
+          if(covered<N){oi=(oi+(N-covered))%N; covered=N}   // cadangan bila perangkat sangat lambat
+          oi=(oi+1)%N; r=order[oi];
+          var q2=(p-FAST)/(1-FAST); next=now+45+420*q2*q2*q2;
+          $('note').textContent='Mengundi… '+N.toLocaleString('id-ID')+' / '+N.toLocaleString('id-ID')+' nama';
+          sfx.tick(p);
+        }
+        $('name').textContent=r.n; $('unit').textContent=sub(r);
       }
       raf=requestAnimationFrame(tick);
     }
